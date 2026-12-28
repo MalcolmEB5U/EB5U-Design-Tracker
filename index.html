@@ -1,0 +1,491 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design Tracker</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600&family=Urbanist:ital,wght@0,700;0,800;1,800&display=swap" rel="stylesheet">
+
+<script>
+/* =====================================================================
+   SETTINGS — THE ONLY PART YOU EVER NEED TO EDIT
+   ---------------------------------------------------------------------
+   1. Paste your Google Sheet link between the quotes below. The normal
+      "Share → Copy link" address works, as long as the sheet is shared
+      as "Anyone with the link → Viewer". Leave it empty ("") to see
+      sample data.
+   2. Save the file and upload it to GitHub again. That's it.
+   ===================================================================== */
+const SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/1pzulMgsLCm2dvBZU-nAfmUNcXr68PwUikfi83uj-CjE/edit?usp=sharing";
+
+/* How often the tracker re-checks the sheet, in minutes. */
+const REFRESH_MINUTES = 5;
+
+/* A task counts as "due soon" when its deadline is this many days away or fewer. */
+const DUE_SOON_DAYS = 3;
+/* ===================================================================== */
+</script>
+
+<style>
+:root {
+  color-scheme: light;
+  --blue: #118DFF; --blue-dark: #0A6BD9; --blue-light: #3DA7FF; --blue-pale: #DCF0FF;
+  --midnight: #0D0D0D; --graphite: #1A1A2E;
+  --white: #FFFFFF; --off-white: #F8F9FB; --mist: #F0F1F4; --cloud: #E5E7EB;
+  --text: #1A1A2E; --text-muted: rgba(0,0,0,0.60); --text-label: rgba(0,0,0,0.45);
+  --border: rgba(0,0,0,0.08);
+  --success: #1A8754; --success-bg: #E3F3EA; --warning: #D97706; --warning-bg: #FDF1E2;
+  --danger: #DC2626; --danger-bg: #FDE8E8;
+  --r-sm: 6px; --r-md: 10px; --r-lg: 16px; --r-full: 9999px;
+  --shadow-sm: 0 2px 8px rgba(0,0,0,0.04); --shadow-md: 0 8px 24px rgba(0,0,0,0.08);
+  --display: "Urbanist", system-ui, sans-serif;
+  --body: "Public Sans", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--off-white); color: var(--text); font-family: var(--body); font-size: 0.9375rem; line-height: 1.5; }
+em { font-family: var(--display); font-style: italic; color: var(--blue); }
+.nowrap { white-space: nowrap; }
+a { color: var(--blue); }
+
+/* Header */
+header { background: var(--midnight); color: var(--white); padding: 24px 16px 32px; }
+.wrap { max-width: 1440px; margin: 0 auto; }
+.top { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+.eyebrow { font-family: var(--display); font-weight: 800; font-size: 0.72rem; letter-spacing: 0.22em; text-transform: uppercase; color: var(--blue-light); margin: 0 0 8px; }
+h1 { font-family: var(--display); font-weight: 800; font-style: italic; font-size: clamp(2rem, 4vw, 3rem); letter-spacing: -0.035em; line-height: 1; margin: 0; }
+h1 em { color: var(--blue-light); }
+.sync { display: flex; align-items: center; gap: 12px; font-size: 0.8125rem; color: rgba(255,255,255,0.6); }
+.dot { width: 5px; height: 5px; border-radius: 50%; background: #22C55E; display: inline-block; margin-right: 8px; vertical-align: middle; }
+.dot.off { background: var(--warning); }
+.btn { font-family: var(--display); font-weight: 800; font-size: 0.8125rem; border-radius: var(--r-full); padding: 8px 16px; cursor: pointer; border: 1px solid var(--blue); background: transparent; color: var(--blue-light); }
+.btn:hover { background: var(--blue); color: var(--white); }
+
+/* Stats */
+.stats { display: grid; grid-template-columns: repeat(6, 1fr); gap: 1px; background: rgba(255,255,255,0.1); border-radius: var(--r-md); overflow: hidden; margin-top: 24px; }
+.stat { background: var(--midnight); padding: 16px; }
+.stat b { display: block; font-family: var(--display); font-weight: 800; font-size: 2rem; line-height: 1; color: var(--blue-light); }
+.stat span { font-size: 0.8125rem; color: rgba(255,255,255,0.6); }
+.stat.alert b { color: #F87171; }
+.stat.warn b { color: #FBBF24; }
+
+/* Toolbar */
+.toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding: 24px 16px 16px; }
+.toolbar input, .toolbar select { font: inherit; font-size: 0.875rem; padding: 8px 12px; border: 1px solid var(--cloud); border-radius: var(--r-full); background: var(--white); color: var(--text); min-width: 0; }
+.toolbar input { flex: 1 1 200px; max-width: 320px; }
+.tabs { display: inline-flex; background: var(--mist); border-radius: var(--r-full); padding: 4px; margin-left: auto; }
+.tabs button { font-family: var(--display); font-weight: 800; font-size: 0.8125rem; border: 0; background: transparent; padding: 6px 16px; border-radius: var(--r-full); cursor: pointer; color: var(--text-muted); }
+.tabs button.on { background: var(--white); color: var(--text); box-shadow: var(--shadow-sm); }
+
+.banner { margin: 0 16px 16px; padding: 12px 16px; border-radius: var(--r-md); background: var(--blue-pale); color: var(--blue-dark); font-size: 0.875rem; }
+.banner.err { background: var(--danger-bg); color: var(--danger); }
+
+/* Board */
+.board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; padding: 0 16px 48px; }
+.col { background: var(--mist); border-radius: var(--r-lg); padding: 12px; min-height: 200px; }
+.col-head { display: flex; justify-content: space-between; align-items: center; padding: 4px 4px 12px; }
+.col-head h2 { font-family: var(--display); font-weight: 800; font-size: 0.72rem; letter-spacing: 0.16em; text-transform: uppercase; margin: 0; display: flex; align-items: center; gap: 8px; }
+.col-head h2 i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.count { font-family: var(--display); font-weight: 800; font-size: 0.75rem; background: var(--white); border-radius: var(--r-full); padding: 2px 10px; color: var(--text-muted); }
+.cards { display: flex; flex-direction: column; gap: 8px; }
+.empty { font-size: 0.8125rem; color: var(--text-label); text-align: center; padding: 24px 8px; }
+
+.card { background: var(--white); border-radius: var(--r-md); padding: 12px 16px; box-shadow: var(--shadow-sm); border-left: 3px solid transparent; }
+.card.overdue { border-left-color: var(--danger); }
+.card.soon { border-left-color: var(--warning); }
+.card .proj { font-family: var(--display); font-weight: 800; font-size: 0.68rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--blue); margin-bottom: 4px; }
+.card h3 { font-family: var(--display); font-weight: 700; font-size: 1.05rem; line-height: 1.25; margin: 0 0 8px; overflow-wrap: anywhere; }
+.meta { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.8125rem; color: var(--text-muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 12px; align-items: center; }
+.chip { font-family: var(--display); font-weight: 800; font-size: 0.68rem; letter-spacing: 0.06em; text-transform: uppercase; padding: 3px 10px; border-radius: var(--r-full); background: var(--mist); color: var(--text-muted); white-space: nowrap; }
+.chip.overdue { background: var(--danger-bg); color: var(--danger); }
+.chip.soon { background: var(--warning-bg); color: var(--warning); }
+.chip.ok { background: var(--blue-pale); color: var(--blue-dark); }
+.chip.done { background: var(--success-bg); color: var(--success); }
+.chip.high { background: var(--graphite); color: var(--white); }
+.notes { font-size: 0.8125rem; color: var(--text-muted); margin: 8px 0 0; overflow-wrap: anywhere; }
+
+/* Deadlines list */
+.list { padding: 0 16px 48px; }
+.table { background: var(--white); border-radius: var(--r-lg); box-shadow: var(--shadow-sm); overflow: hidden; }
+.row { display: grid; grid-template-columns: 130px minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) 130px; gap: 16px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--border); font-size: 0.875rem; }
+.row:last-child { border-bottom: 0; }
+.row.head { background: var(--off-white); font-family: var(--display); font-weight: 800; font-size: 0.68rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-label); }
+.row .t { font-weight: 600; overflow-wrap: anywhere; }
+.row .t small { display: block; font-weight: 400; color: var(--text-muted); }
+.group { padding: 12px 16px 8px; font-family: var(--display); font-weight: 800; font-size: 0.72rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--text-label); background: var(--off-white); border-bottom: 1px solid var(--border); }
+
+footer { text-align: center; font-size: 0.75rem; color: var(--text-label); padding: 0 16px 32px; }
+[hidden] { display: none !important; }
+
+@media (max-width: 1100px) {
+  .board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stats { grid-template-columns: repeat(3, 1fr); }
+}
+@media (max-width: 640px) {
+  .board { grid-template-columns: 1fr; }
+  .stats { grid-template-columns: repeat(2, 1fr); }
+  .tabs { margin-left: 0; }
+  .toolbar input { max-width: none; }
+  .row { grid-template-columns: 1fr auto; gap: 4px 12px; }
+  .row.head { display: none; }
+  .row > :nth-child(3), .row > :nth-child(4) { grid-column: 1; font-size: 0.8125rem; color: var(--text-muted); }
+  .row > :nth-child(1) { grid-column: 1 / -1; order: -1; }
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <div class="top">
+      <div>
+        <p class="eyebrow"><span class="nowrap">EB5 United</span> · Design Team</p>
+        <h1>Design <em>Tracker</em></h1>
+      </div>
+      <div class="sync">
+        <span id="syncText"><span class="dot"></span>Loading…</span>
+        <button class="btn" id="refreshBtn" type="button">Refresh</button>
+      </div>
+    </div>
+    <div class="stats" id="stats"></div>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="toolbar">
+    <input id="search" type="search" placeholder="Search tasks, projects, notes…" aria-label="Search">
+    <select id="fDesigner" aria-label="Filter by designer"><option value="">All designers</option></select>
+    <select id="fProject" aria-label="Filter by project"><option value="">All projects</option></select>
+    <select id="fDue" aria-label="Filter by deadline">
+      <option value="">Any deadline</option>
+      <option value="overdue">Overdue</option>
+      <option value="week">Due in next 7 days</option>
+    </select>
+    <div class="tabs" role="tablist">
+      <button type="button" class="on" data-view="board">Board</button>
+      <button type="button" data-view="list">Deadlines</button>
+    </div>
+  </div>
+
+  <div class="banner" id="banner" hidden></div>
+
+  <main>
+    <section class="board" id="board"></section>
+    <section class="list" id="list" hidden></section>
+  </main>
+
+  <footer>Internal use only. Updates come from the team Google Sheet and appear here within a few minutes.</footer>
+</div>
+
+<script>
+const STAGES = [
+  { key: "pipeline",    label: "Pipeline",    color: "#9CA3AF" },
+  { key: "in progress", label: "In Progress", color: "#118DFF" },
+  { key: "in approval", label: "In Approval", color: "#D97706" },
+  { key: "approved",    label: "Approved",    color: "#1A8754" },
+];
+
+const SAMPLE = `Task,Project,Type,Designer,Status,Priority,Deadline,Notes
+Q1 investor newsletter layout,Newsletter,Email,Priya,In Progress,High,${iso(2)},Waiting on final copy for page 2
+Dubai seminar invite,Events,Invite,Rahul,In Approval,High,${iso(-1)},Sent to Scott for review
+Rural TEA explainer carousel,Social,Social Post,Anita,Pipeline,Medium,${iso(9)},
+Website hero refresh,Website,Web,Malcolm,In Progress,Medium,${iso(6)},Two directions in Figma
+Investor FAQ one-pager,Sales,Print,Priya,Pipeline,Low,${iso(14)},
+LinkedIn banner set,Social,Social Post,Anita,Approved,Low,${iso(-3)},
+Mumbai roadshow backdrop,Events,Print,Rahul,Pipeline,High,${iso(4)},Size 10x8 ft
+Blog header illustrations,Website,Illustration,Malcolm,In Approval,Medium,${iso(1)},3 of 5 done
+Pitch deck template update,Sales,Deck,Priya,Approved,High,${iso(-6)},`;
+
+let tasks = [];
+let view = "board";
+let lastLoaded = null;
+
+const $ = (id) => document.getElementById(id);
+
+function iso(offsetDays) {
+  const d = new Date(); d.setDate(d.getDate() + offsetDays);
+  return d.toISOString().slice(0, 10);
+}
+
+/* --- CSV parsing (handles commas and line breaks inside quoted cells) --- */
+function parseCSV(text) {
+  const rows = []; let row = []; let cell = ""; let q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+      else if (c === '"') q = false;
+      else cell += c;
+    } else if (c === '"') q = true;
+    else if (c === ",") { row.push(cell); cell = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && text[i + 1] === "\n") i++;
+      row.push(cell); rows.push(row); row = []; cell = "";
+    } else cell += c;
+  }
+  if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+
+/* Find a column by its header name, forgiving case and spacing. */
+function toTasks(rows) {
+  if (!rows.length) return [];
+  const head = rows[0].map((h) => h.trim().toLowerCase());
+  const col = (...names) => head.findIndex((h) => names.includes(h));
+  const idx = {
+    task: col("task", "task name", "title"),
+    project: col("project", "brand", "campaign"),
+    type: col("type", "deliverable", "format"),
+    designer: col("designer", "assigned to", "owner"),
+    status: col("status", "stage"),
+    priority: col("priority"),
+    deadline: col("deadline", "due date", "due"),
+    notes: col("notes", "comments"),
+  };
+  const get = (r, k) => (idx[k] >= 0 ? (r[idx[k]] || "").trim() : "");
+  return rows.slice(1)
+    .filter((r) => get(r, "task"))
+    .map((r) => ({
+      task: get(r, "task"), project: get(r, "project"), type: get(r, "type"),
+      designer: get(r, "designer"),
+      status: normStatus(get(r, "status")), priority: get(r, "priority"),
+      deadlineRaw: get(r, "deadline"), deadline: parseDate(get(r, "deadline")),
+      notes: get(r, "notes"),
+    }));
+}
+
+function normStatus(s) {
+  const v = s.toLowerCase().replace(/[^a-z ]/g, "").replace(/\s+/g, " ").trim();
+  if (v.startsWith("approv") || v === "done" || v === "delivered") return "approved";
+  if (v.includes("approval") || v.includes("review")) return "in approval";
+  if (v.includes("progress") || v === "wip" || v === "working") return "in progress";
+  return "pipeline";
+}
+
+/* Accepts 2027-01-15, 15/01/2027 (day first), 15-Jan-2027, Jan 15 2027 … */
+function parseDate(s) {
+  if (!s) return null;
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
+  m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})$/);
+  if (m) { const y = +m[3] < 100 ? 2000 + +m[3] : +m[3]; return new Date(y, +m[2] - 1, +m[1]); }
+  const t = Date.parse(s.replace(/-/g, " "));
+  if (!isNaN(t)) { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
+  return null;
+}
+
+function daysLeft(d) {
+  if (!d) return null;
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  return Math.round((d - today) / 86400000);
+}
+
+function dueInfo(t) {
+  const n = daysLeft(t.deadline);
+  if (t.status === "approved") return { cls: "done", text: "Delivered", state: "done" };
+  if (n === null) return { cls: "", text: t.deadlineRaw ? t.deadlineRaw : "No deadline", state: "none" };
+  if (n < 0) return { cls: "overdue", text: `${-n}d overdue`, state: "overdue" };
+  if (n === 0) return { cls: "overdue", text: "Due today", state: "soon" };
+  if (n <= DUE_SOON_DAYS) return { cls: "soon", text: n === 1 ? "Due tomorrow" : `Due in ${n}d`, state: "soon" };
+  return { cls: "ok", text: `Due in ${n}d`, state: "ok" };
+}
+
+const fmtDate = (d) => d ? d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "—";
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+/* Keep brand terms from breaking across lines. */
+const noBreak = (s) => esc(s).replace(/\b(EB5 United|EB-5|EB5U|E-2|F-1|I-526E|I-526|I-829)\b/g, '<span class="nowrap">$1</span>');
+
+/* --- Filters --- */
+function filtered() {
+  const q = $("search").value.trim().toLowerCase();
+  const d = $("fDesigner").value, p = $("fProject").value, due = $("fDue").value;
+  return tasks.filter((t) => {
+    if (d && t.designer !== d) return false;
+    if (p && t.project !== p) return false;
+    if (due) {
+      const n = daysLeft(t.deadline);
+      if (t.status === "approved" || n === null) return false;
+      if (due === "overdue" && n >= 0) return false;
+      if (due === "week" && (n < 0 || n > 7)) return false;
+    }
+    if (q && !Object.values(t).join(" ").toLowerCase().includes(q)) return false;
+    return true;
+  });
+}
+
+function fillSelect(sel, values, label) {
+  const cur = sel.value;
+  sel.innerHTML = `<option value="">${label}</option>` +
+    [...new Set(values.filter(Boolean))].sort().map((v) => `<option>${esc(v)}</option>`).join("");
+  sel.value = [...sel.options].some((o) => o.value === cur) ? cur : "";
+}
+
+/* --- Rendering --- */
+function renderStats() {
+  const open = tasks.filter((t) => t.status !== "approved");
+  const overdue = open.filter((t) => { const n = daysLeft(t.deadline); return n !== null && n < 0; }).length;
+  const week = open.filter((t) => { const n = daysLeft(t.deadline); return n !== null && n >= 0 && n <= 7; }).length;
+  const c = (k) => tasks.filter((t) => t.status === k).length;
+  $("stats").innerHTML = [
+    ["", c("pipeline"), "Pipeline"], ["", c("in progress"), "In progress"],
+    ["", c("in approval"), "In approval"], ["", c("approved"), "Approved"],
+    [overdue ? "alert" : "", overdue, "Overdue"], [week ? "warn" : "", week, "Due this week"],
+  ].map(([cls, n, l]) => `<div class="stat ${cls}"><b>${n}</b><span>${l}</span></div>`).join("");
+}
+
+function card(t) {
+  const due = dueInfo(t);
+  const high = /^(high|urgent)/i.test(t.priority);
+  return `<article class="card ${due.state === "overdue" ? "overdue" : due.state === "soon" ? "soon" : ""}">
+    ${t.project ? `<div class="proj">${noBreak(t.project)}</div>` : ""}
+    <h3>${noBreak(t.task)}</h3>
+    <div class="meta">
+      ${t.designer ? `<span>${esc(t.designer)}</span>` : ""}
+      ${t.type ? `<span>${esc(t.type)}</span>` : ""}
+    </div>
+    ${t.notes ? `<p class="notes">${noBreak(t.notes)}</p>` : ""}
+    <div class="chips">
+      <span class="chip ${due.cls}" title="Deadline: ${esc(fmtDate(t.deadline))}">${esc(due.text)}</span>
+      ${high ? `<span class="chip high">${esc(t.priority)}</span>` : ""}
+    </div>
+  </article>`;
+}
+
+const byDeadline = (a, b) => (a.deadline ? a.deadline.getTime() : Infinity) - (b.deadline ? b.deadline.getTime() : Infinity);
+
+function renderBoard(list) {
+  $("board").innerHTML = STAGES.map((s) => {
+    const items = list.filter((t) => t.status === s.key).sort(byDeadline);
+    return `<div class="col">
+      <div class="col-head"><h2><i style="background:${s.color}"></i>${s.label}</h2><span class="count">${items.length}</span></div>
+      <div class="cards">${items.length ? items.map(card).join("") : `<div class="empty">Nothing here</div>`}</div>
+    </div>`;
+  }).join("");
+}
+
+function renderList(list) {
+  const open = list.filter((t) => t.status !== "approved").sort(byDeadline);
+  const groups = [
+    ["Overdue", open.filter((t) => { const n = daysLeft(t.deadline); return n !== null && n < 0; })],
+    ["This week", open.filter((t) => { const n = daysLeft(t.deadline); return n !== null && n >= 0 && n <= 7; })],
+    ["Later", open.filter((t) => { const n = daysLeft(t.deadline); return n !== null && n > 7; })],
+    ["No deadline set", open.filter((t) => t.deadline === null)],
+  ].filter(([, items]) => items.length);
+  const stageLabel = (k) => STAGES.find((s) => s.key === k).label;
+  const row = (t) => {
+    const due = dueInfo(t);
+    return `<div class="row">
+      <span class="chip ${due.cls}">${esc(due.text)}</span>
+      <div class="t">${noBreak(t.task)}<small>${noBreak(t.project || "")}</small></div>
+      <div>${esc(t.designer || "—")}</div>
+      <div>${stageLabel(t.status)}</div>
+      <div>${esc(fmtDate(t.deadline))}</div>
+    </div>`;
+  };
+  $("list").innerHTML = `<div class="table">
+    <div class="row head"><div>Status</div><div>Task</div><div>Designer</div><div>Stage</div><div>Deadline</div></div>
+    ${groups.length ? groups.map(([g, items]) => `<div class="group">${g} · ${items.length}</div>${items.map(row).join("")}`).join("")
+      : `<div class="empty">No open tasks match these filters.</div>`}
+  </div>`;
+}
+
+function render() {
+  const list = filtered();
+  renderStats();
+  renderBoard(list);
+  renderList(list);
+  $("board").hidden = view !== "board";
+  $("list").hidden = view !== "list";
+}
+
+function setSync(ok, msg) {
+  $("syncText").innerHTML = `<span class="dot ${ok ? "" : "off"}"></span>${esc(msg)}`;
+}
+
+function showBanner(msg, isErr) {
+  const b = $("banner");
+  b.hidden = !msg; b.className = "banner" + (isErr ? " err" : ""); b.textContent = msg || "";
+}
+
+/* --- Loading --- */
+/* Reads a normal Google Sheets link by loading Google's data feed as a script.
+   This works both on GitHub and when index.html is opened straight from your computer. */
+function sheetRows(link) {
+  const id = (link.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/) || [])[1];
+  const gid = (link.match(/[#&?]gid=(\d+)/) || [])[1] || "0";
+  return new Promise((resolve, reject) => {
+    const cb = "sheetCb_" + Date.now();
+    const s = document.createElement("script");
+    const done = () => { clearTimeout(timer); delete window[cb]; s.remove(); };
+    const timer = setTimeout(() => { done(); reject(new Error("timeout")); }, 15000);
+    window[cb] = (resp) => {
+      done();
+      if (!resp || resp.status === "error" || !resp.table) return reject(new Error("sheet error"));
+      const cell = (c) => {
+        if (!c || c.v === null || c.v === undefined) return "";
+        const m = typeof c.v === "string" && c.v.match(/^Date\((\d+),(\d+),(\d+)/);
+        if (m) return `${m[1]}-${String(+m[2] + 1).padStart(2, "0")}-${m[3].padStart(2, "0")}`;
+        return c.f !== undefined && c.f !== null ? String(c.f) : String(c.v);
+      };
+      const head = resp.table.cols.map((c) => c.label || "");
+      resolve([head, ...resp.table.rows.map((r) => (r.c || []).map(cell))]);
+    };
+    s.onerror = () => { done(); reject(new Error("network")); };
+    s.src = `https://docs.google.com/spreadsheets/d/${id}/gviz/tq?headers=1&gid=${gid}&tqx=responseHandler:${cb}&_=${Date.now()}`;
+    document.head.appendChild(s);
+  });
+}
+
+/* A published "output=csv" link is read directly; a normal sheet link uses sheetRows(). */
+async function getRows(link) {
+  if (!/\/spreadsheets\/d\/e\/|output=csv/.test(link) && /\/spreadsheets\/d\//.test(link)) return sheetRows(link);
+  const sep = link.includes("?") ? "&" : "?";
+  const res = await fetch(link + sep + "_=" + Date.now(), { cache: "no-store" });
+  if (!res.ok) throw new Error("HTTP " + res.status);
+  const text = await res.text();
+  if (/^\s*<!doctype html|^\s*<html/i.test(text)) throw new Error("not CSV");
+  return parseCSV(text);
+}
+
+async function load() {
+  if (!SHEET_CSV_URL) {
+    tasks = toTasks(parseCSV(SAMPLE));
+    showBanner("Showing sample data. Paste your Google Sheet CSV link into SHEET_CSV_URL at the top of index.html to connect your real tasks.");
+    setSync(false, "Sample data");
+  } else {
+    try {
+      const rows = await getRows(SHEET_CSV_URL);
+      tasks = toTasks(rows);
+      lastLoaded = new Date();
+      const hasTaskCol = rows.length && rows[0].some((h) => ["task", "task name", "title"].includes(h.trim().toLowerCase()));
+      if (!hasTaskCol) showBanner("Connected to the Google Sheet, but it has no header row yet. Put these headers in row 1: Task, Project, Type, Designer, Status, Priority, Deadline, Notes.");
+      else if (!tasks.length) showBanner("Connected to the Google Sheet. No tasks yet. Add a row under the headers to see it here.");
+      else showBanner("");
+      setSync(true, "Updated " + lastLoaded.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+    } catch (e) {
+      showBanner("Couldn't read the Google Sheet. Check that the sheet is shared as \"Anyone with the link → Viewer\" and that the link in index.html is correct.", true);
+      setSync(false, lastLoaded ? "Offline · showing last update" : "Not connected");
+    }
+  }
+  fillSelect($("fDesigner"), tasks.map((t) => t.designer), "All designers");
+  fillSelect($("fProject"), tasks.map((t) => t.project), "All projects");
+  render();
+}
+
+["search", "fDesigner", "fProject", "fDue"].forEach((id) => $(id).addEventListener("input", render));
+document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => {
+  view = b.dataset.view;
+  document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("on", x === b));
+  render();
+}));
+$("refreshBtn").addEventListener("click", load);
+
+load();
+setInterval(load, REFRESH_MINUTES * 60 * 1000);
+</script>
+</body>
+</html>
